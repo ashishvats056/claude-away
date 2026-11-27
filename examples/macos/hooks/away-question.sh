@@ -18,12 +18,7 @@ if ! ps -p "$pid" -o command= 2>/dev/null | grep -q "claude-away"; then
   exit 0
 fi
 
-REASON='Away mode is on, so the question card is off. Follow "Question routing" in ~/.claude/CLAUDE.md: post each question to Slack now and check every 10 seconds (decisions: 10 min, then your recommendation; action approvals: 30 min, then pause).'
+# Keep REASON free of double quotes and backslashes: it is printed straight into JSON.
+REASON='Away mode is on, so the question card is off. Follow the Question routing section in ~/.claude/CLAUDE.md: post each question to Slack now and check about every 10 seconds (decisions: 10 min, then your recommendation; action approvals: 30 min, then pause).'
 
-jq -n --arg reason "$REASON" '{
-  hookSpecificOutput: {
-    hookEventName: "PreToolUse",
-    permissionDecision: "deny",
-    permissionDecisionReason: $reason
-  }
-}'
+printf '{"hookSpecificOutput":{"hookEventName":"PreToolUse","permissionDecision":"deny","permissionDecisionReason":"%s"}}\n' "$REASON"
