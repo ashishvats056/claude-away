@@ -1,104 +1,144 @@
-# Set up "away mode" for Claude Code questions on this Windows laptop
+# Set up claude-away on this Windows PC
 
-## Goal
+> **How to use this:** open Claude Code on your Windows PC (the desktop app or the terminal), start a new session, paste this whole page in and press Enter. Claude does the setup and asks you only for what it can't do itself. You don't need to know how to code.
 
-When I step away from this laptop, I want my Claude Code sessions to keep going without waiting on me in the app.
+## What I want
 
-- I turn away mode on by running one command in a terminal. Ctrl+C or closing that terminal window turns it off.
-- While away mode is on, every question a session needs me to answer is posted to a private Slack channel. A Slack workflow then @mentions me, which pushes a notification to my phone.
-- I answer in the question's Slack thread, or in the session chat if I'm back at the laptop.
+When I step away from this PC, I want my Claude Code sessions to keep working instead of waiting for me.
+
+- I turn **away mode** on with one double-click or one command, and off by closing that window (or Ctrl+C).
+- While away mode is on, every question a session needs me to answer goes to a private Slack channel, and my phone gets a notification.
+- I answer in the question's Slack thread, or in the session chat if I'm back at the PC.
 - There are two kinds of question:
   - **Decisions**, about how to do the work: with no answer within a timeout, the session goes with its recommended option and tells me what it chose and why.
   - **Action approvals**, for anything irreversible or outward-facing (push, merge, deploy, delete, message people): with no answer within a longer timeout, the session pauses and does nothing.
-- After a session posts its final choice in a thread, it keeps watching that thread for a short follow-up window before acting, so I can still correct it or say "stop".
-- The laptop stays awake while away mode is on.
-- With away mode off, everything works as normal: questions show as in-app cards.
+- After a session posts its final choice in a thread, it keeps watching that thread for a short follow-up window, so I can still correct it or say "stop".
+- The PC stays awake while away mode is on.
+- With away mode off, everything works exactly as before.
 
-## Rules for you
+## How to run this setup (instructions for Claude)
 
-- **Don't assume any value.** Ask me for everything under "Ask me first" before writing any file. Group the questions so I answer as few rounds as possible. Offer the recommended option first, marked "(Recommended)", and always leave me room to enter my own value.
-- **Some steps need me to do something:** create the Slack channel and workflow, and approve any install. Walk me through them one at a time and wait for me to confirm each one before moving on.
-- **Check this laptop instead of assuming:**
-  - which PowerShell versions are installed (`powershell.exe` is built into Windows, `pwsh` may not be), and whether Git Bash is installed
-  - whether PowerToys is installed, and where `PowerToys.Awake.exe` is
-  - which Slack MCP connector is connected, and the exact names of its send-message, read-thread and read-channel tools
-  - which folders are on my PATH
-  - which permission mode is my default
+Assume I may not be technical. Work through the phases below in order and follow these rules:
 
-  If the Slack connector isn't connected, stop and tell me how to connect it.
-- **Write scripts that run on Windows PowerShell 5.1.** It ships with Windows. Run them with `powershell.exe -NoProfile -ExecutionPolicy Bypass -File <script>` so the execution policy doesn't block them. Hooks call `powershell.exe` explicitly, so they work whether Claude Code runs hooks through Git Bash or PowerShell.
-- **Edit files safely.** Read each file before editing it and back it up first. Merge into existing content; never replace `%USERPROFILE%\.claude\settings.json` or my instructions file wholesale. Write JSON as UTF-8 without a byte-order mark.
-- **Ask before installing anything.** Tell me exactly what will be installed, from where and with which command.
-- **Don't work around auto mode.** If auto mode blocks your edit to `settings.json` (it treats hook and permission changes as self-modification), give me the exact command to run myself.
-- **Ask before deleting anything.**
+- **Do it yourself.** Run every command, create every file, look up every ID and run every test yourself. Ask me only for things you can't do: signing in to Slack, clicking inside Slack where your tools can't reach, approving an install or a Windows prompt, and approving changes.
+- **Plain language.** No jargon. When you need me to do something, say exactly where to click and what I'll see, one small step at a time. Wait until I confirm each step before going on.
+- **Explain briefly.** Before each phase, tell me in one or two sentences what you're about to do and why.
+- **Ask few questions, with clear defaults.** Group questions into as few rounds as possible. Offer the recommended option first, marked "(Recommended)", and always let me type my own answer.
+- **Don't assume.** Check this PC instead of guessing, and never use a value I haven't confirmed. Picking "recommended settings" counts as confirming the defaults below.
+- **Be careful with my files.** Read a file before changing it, back it up first, and add to it instead of replacing it. This matters most for `%USERPROFILE%\.claude\settings.json` and `%USERPROFILE%\.claude\CLAUDE.md`. Write files as UTF-8 without a byte-order mark.
+- **Ask before installing, deleting or changing system settings** (including my PATH). Say what will change and why.
+- **Don't work around blocks.** If a permission check stops you from changing Claude Code's settings, don't look for a way around it. Ask me to approve it, or to switch the permission mode as described in Phase 0.
+- **Keep going.** If something fails, explain it in plain words, fix what you can, and continue.
+- **Run scripts the same way every time.** The scripts below are written for **Windows PowerShell 5.1**, which comes with Windows. Run them as `powershell.exe -NoProfile -ExecutionPolicy Bypass -File <script>`, so my execution policy doesn't block them and works whether Claude Code runs hooks through Git Bash or PowerShell.
 
-## Ask me first
+## Phase 0: Check what's already here (Claude does this)
 
-1. **Slack channel.** Recommend creating a **new private channel used only for this, with only me in it**, for example `#<my-name>-claude-questions`. Then ask for its name and its channel ID. The ID starts with `C`; it's at the bottom of the channel's *About* panel (click the channel name).
-2. **My Slack user ID.** Look it up with the Slack connector and show it to me to confirm. Only replies from this ID will count as answers.
-3. **Trigger phrase.** The Slack workflow fires on this exact phrase. Suggest `claude question <random 9-digit number>`; generate the number yourself. The number means ordinary messages can never fire the workflow.
-4. **Slack workflow.** Walk me through creating it (see "Slack workflow" below). Once I've published it, ask for the workflow ID (it starts with `Wf`) so we both know which workflow this is.
-5. **Decision timeout.** How many minutes a session waits for an answer to a decision before going with its recommendation. Recommend **10**.
-6. **Approval timeout.** How many minutes a session waits for an answer to an action approval before pausing. Recommend **30**.
-7. **Check interval.** Sessions should check the Slack threads about every **10 seconds**. Each check round is a short sleep plus the thread reads, and the reads and Claude's own response time add about 5 seconds. So recommend a sleep of **5 seconds** per round.
-8. **Open questions.** The most questions a session keeps open in Slack at once. Recommend **4**.
-9. **Keeping the laptop awake.** Windows has no built-in `caffeinate` command. Offer two options:
-   - **PowerToys Awake (Recommended).** Install Microsoft PowerToys from Microsoft with `winget install --id Microsoft.PowerToys -e`, after I approve. Its `PowerToys.Awake.exe` keeps the laptop and display awake, and it can be tied to the away-mode process so it stops when that process ends. After installing, run `PowerToys.Awake.exe --help` and use the arguments it actually lists. Don't guess them.
-   - **No install.** The away-mode script calls the Windows `SetThreadExecutionState` API itself. Windows drops the request when the script's process ends.
+1. **This PC.** Confirm it's Windows 10 or 11, and check:
+   - that `powershell.exe` is available
+   - whether `winget` is available
+   - whether PowerToys is installed, and where `PowerToys.Awake.exe` is if so
+   - whether Git Bash is installed
+2. **Claude Code.** Note whether I'm in the desktop app or the terminal. It changes how the Slack connector is added and where settings are approved.
+3. **Permission mode.** Find out which mode this session is in, and which is my default.
+   - During setup, a mode that asks me to approve changes works best, so I can approve your edits to `settings.json` with a click.
+   - If I'm in auto mode and it blocks a settings change, tell me exactly where to switch modes and what to pick.
+4. **Slack connector.** Check whether a Slack MCP connector is connected, and list the tools it gives you. You need tools to:
+   - send a message (with thread replies)
+   - read a thread
+   - read a channel
 
-   Either way, also ask whether the display should stay on. Recommend **yes**. Mention that closing the lid can still sleep the laptop, depending on its power settings.
-10. **Command name.** Recommend **`claude-away`**, or let me enter another name.
-11. **Install folder.** List the folders on my PATH that I can write to (for example `%USERPROFILE%\.local\bin` if it's on PATH), recommend the best one, and ask me to confirm. If none is suitable, offer to add a folder to my user PATH, with my approval.
-12. **File locations.** Recommend `%USERPROFILE%\.claude\away` for the away flag, `%USERPROFILE%\.claude\hooks\away-question.ps1` for the question hook and `%USERPROFILE%\.claude\hooks\away-stop.ps1` for the end-of-turn hook. Ask me to confirm or change them.
-13. **Permission mode.** Check my default permission mode. If it's already `auto`, skip this question. Otherwise, ask whether to make auto mode the default. Explain that without it, sessions can stop at tool permission prompts that nobody is there to answer.
-14. **Timeout behaviour.** Recommend: a decision with no answer goes with the recommended option and posts what it chose and why. An action approval with no answer, or with "no", is not done; the session posts "Paused" and waits for me. Silence is never approval for an action. Confirm this with me or let me change it.
-15. **Instructions file.** Where to add the routing instructions. Recommend my global **`%USERPROFILE%\.claude\CLAUDE.md`**.
-16. **Follow-up window.** After a session posts its final reply in a thread (the option it's going with, an approved action it's about to take, or "Paused"), how many minutes it keeps watching that thread before acting. Any correction I post in that time changes the choice and restarts the window. Recommend **2**.
+   These are helpful if present: search channels, search users, read a user profile and create a channel.
+   - **If it's connected:** confirm it works by looking up my own Slack profile, and show me my name and Slack user ID.
+   - **If it's missing:** set it up as far as you can, then hand over only the sign-in.
+     - In the **desktop app or claude.ai**: Slack is added from the app's connector settings. Tell me the exact menu path and buttons, then I click **Connect** and sign in to Slack.
+     - In the **terminal**: look up Slack's current official MCP server instructions, add it with `claude mcp add` yourself, then tell me to run `/mcp` and sign in.
+     - Once I've signed in, check that the tools now work.
+     - If my Slack workspace doesn't allow the connector, explain that plainly and stop. The next step is to ask a workspace admin.
+5. **A folder for the command.** Check whether `%USERPROFILE%\.local\bin` is on my user PATH. If it isn't, ask before adding it. Change only my *user* PATH, never the system one. The Desktop shortcut in Phase 3 works either way.
+6. **Report back** in a short list: what's ready, what you'll set up, and what you'll need from me.
 
-## How Claude Code behaves (design around these)
+## Phase 1: Choose settings
 
-- **Cards block.** The desktop app's question card (AskUserQuestion) waits until it's answered, and the desktop app ignores `askUserQuestionTimeout`. So in away mode the card has to be blocked and the question sent to Slack instead.
-- **End-of-turn questions skip the card.** Sessions often ask at the end of a turn instead, especially for approvals ("Want me to push?"). A Stop hook has to catch those, or the session just sits idle.
-- **My own posts don't notify me.** Slack doesn't push notifications for messages I post myself, and the Slack connector posts as me. A workflow reply that @mentions me does push.
-- **Connector posts fire the workflow.** Messages posted through the Slack connector (shown as "Sent using Claude") do trigger a keyword workflow, but only once the workflow is published. The workflow fires on thread replies too, and answers in the same thread, so every message, including thread replies, must start with the trigger phrase for me to be notified.
-- **Chat answers reach a waiting session.** A message I type in chat while a session is working reaches it mid-turn with its next tool result. I can answer in chat while a session is checking Slack.
-- **Tool calls run one after another.** Calls sent in one message don't run at the same time, so each check round takes the sleep plus the reads plus Claude's response time.
-- **Closing the window may skip cleanup.** Closing a terminal window gives a script only a few seconds to clean up, so its `finally` block may not run. The hooks therefore check that the away-mode process is actually alive, and clean up a stale flag themselves.
-- **Remote Control may be off.** Some organizations disable it; this setup doesn't need it.
+First ask one question: **"Use the recommended settings for everything? (Recommended)"**
 
-## What to build
+**If I say yes**, use these values and ask only for anything still missing:
 
-Create these files exactly as written. Replace every `{{PLACEHOLDER}}` with my confirmed answer:
-
-| Placeholder | Comes from |
+| Setting | Recommended value |
 |---|---|
-| `{{CHANNEL_ID}}`, `{{CHANNEL_NAME}}` | Question 1 |
-| `{{SLACK_USER_ID}}` | Question 2 |
-| `{{TRIGGER_PHRASE}}` | Question 3 |
-| `{{WORKFLOW_ID}}` | Question 4 |
-| `{{DECISION_MINUTES}}` | Question 5 |
-| `{{APPROVAL_MINUTES}}` | Question 6 |
-| `{{SLEEP_SECONDS}}` | Question 7 |
-| `{{MAX_OPEN}}` | Question 8 |
-| `{{KEEP_AWAKE_METHOD}}` | Question 9: `powertoys` or `builtin` |
-| `{{AWAKE_EXE}}` | Question 9: full path to `PowerToys.Awake.exe`; leave empty for `builtin` |
-| `{{AWAKE_ARGS}}` | Question 9: PowerToys Awake arguments from its `--help`, as a PowerShell array, tied to `$PID` and with the display setting I chose; leave as `@()` for `builtin` |
-| `{{DISPLAY_FLAG}}` | Question 9: `0x2` to keep the display on, `0x0` to let it sleep (used by `builtin`) |
-| `{{COMMAND_NAME}}` | Question 10 |
-| `{{COMMAND_DIR}}` | Question 11 |
-| `{{AWAY_FLAG}}`, `{{CARD_HOOK_PATH}}`, `{{STOP_HOOK_PATH}}` | Question 12, as full paths (no `%USERPROFILE%`) |
-| `{{INSTRUCTIONS_FILE}}` | Question 15 |
-| `{{FOLLOWUP_MINUTES}}` | Question 16 |
-| `{{SEND_TOOL}}`, `{{READ_THREAD_TOOL}}`, `{{READ_CHANNEL_TOOL}}` | The Slack connector's tool names, found by checking this laptop |
+| Slack channel | A new private channel with only me in it, named `<my-first-name>-claude-questions`. Suggest the name and let me change it. |
+| Trigger phrase | `claude question <random 9-digit number>`. Generate the number yourself. |
+| Decision timeout | 10 minutes, then go with the recommendation |
+| Approval timeout | 30 minutes, then pause and do nothing |
+| Check interval | About every 10 seconds (a 5-second wait per round, because the reads and your response time add about 5 seconds) |
+| Questions open at once | 4 |
+| Follow-up window | 2 minutes after every final reply |
+| Keep-awake | **PowerToys Awake**, installed from Microsoft with `winget install --id Microsoft.PowerToys -e` after I approve. It's tied to the away-mode process, so it stops when away mode stops. If winget isn't available or I decline, use the **built-in** option instead: the script asks Windows itself to stay awake, with nothing to install. Keep the display on either way. Closing the lid may still sleep the PC, depending on its power settings. |
+| Command name | `claude-away` |
+| Command folder | `%USERPROFILE%\.local\bin` |
+| Away flag | `%USERPROFILE%\.claude\away` |
+| Hook scripts | `%USERPROFILE%\.claude\hooks\away-question.ps1` and `%USERPROFILE%\.claude\hooks\away-stop.ps1` |
+| Instructions file | `%USERPROFILE%\.claude\CLAUDE.md` |
+| Default permission mode | `auto`, so sessions don't stop at permission prompts nobody can answer. Skip this if it's already the default. Explain the trade-off in one sentence, and let me say no. |
+| Desktop shortcut | Yes: `Claude Away.cmd` on my Desktop (find the real Desktop folder with `[Environment]::GetFolderPath('Desktop')`, since it may be in OneDrive), which I double-click to turn away mode on |
+| On timeout | Decisions go with the recommendation. Actions never happen on silence: they pause. |
 
-If I changed the timeout behaviour in question 14, rewrite steps 6 and 7 of the routing section to match. If I picked PowerToys Awake, a typical `{{AWAKE_ARGS}}` looks like `@('--use-pt-config','false','--display-on','true','--pid',"$PID")`, but use whatever `--help` shows.
+**If I say no**, ask about each row above, in groups of up to 4 questions, with the recommended value first and a one-line explanation of each.
+
+If PowerToys gets installed, run `PowerToys.Awake.exe --help` and use the arguments it actually lists: one ties it to a process ID, one keeps the display on. Don't guess them.
+
+## Phase 2: Set up Slack (Claude does most of this)
+
+1. **Channel.**
+   - If your Slack tools can create channels, create the private channel yourself, with only me in it.
+   - If they can't, walk me through it: in Slack, click **+** next to *Channels* → **Create a channel**, type the name, choose **Private**, click **Create**, and skip adding people.
+   - Then find the channel ID yourself with your Slack tools, and confirm it's private.
+2. **My user ID.** Look it up yourself; I only confirm it's me.
+3. **Trigger phrase.** Generate it and show it to me; I'll paste it into the workflow.
+4. **Workflow.** Your Slack tools usually can't create workflows, so walk me through it one step at a time. Wait for me after each step.
+   1. In Slack, open the channel → click the channel name → **Workflows** (or **Tools → Workflow Builder**) → **New Workflow** → **Build Workflow**.
+   2. **Start the workflow:** choose **"When a message is posted"** (it may be called *"…with keywords"*), pick the channel, and add one keyword group containing exactly the trigger phrase.
+   3. **Add one step:** **"Reply to a message in thread"**.
+      - Message to reply to: the message that started the workflow.
+      - Reply text: type `@`, choose my name, then add ` Claude needs a decision.`
+      - Leave **"Also send to conversation"** unticked.
+   4. Click **Publish**. It won't run until it's published.
+
+   Slack's menus change over time. If what I see doesn't match, ask me what's on screen and guide me from there.
+5. **Check that notifications work.**
+   1. Post a test message in the channel that starts with the trigger phrase.
+   2. Within about 15 seconds, read its thread to see whether the workflow replied with my @mention.
+   3. Ask whether my phone buzzed.
+   4. If there's no workflow reply, check whether the workflow is published and the keyword matches exactly, and fix it with me.
+   5. If the reply arrived but my phone didn't buzz, help me turn on Slack mobile notifications.
+
+## Phase 3: Build the files (Claude does this)
+
+Create the files below exactly as written, replacing every `{{PLACEHOLDER}}` with the chosen value from this table. Use full paths, not `%USERPROFILE%`.
+
+| Placeholder | Value |
+|---|---|
+| `{{CHANNEL_ID}}`, `{{CHANNEL_NAME}}` | The Slack channel |
+| `{{SLACK_USER_ID}}` | My Slack user ID |
+| `{{TRIGGER_PHRASE}}` | The trigger phrase |
+| `{{DECISION_MINUTES}}`, `{{APPROVAL_MINUTES}}`, `{{FOLLOWUP_MINUTES}}` | The timeouts |
+| `{{SLEEP_SECONDS}}`, `{{MAX_OPEN}}` | The check interval wait and the open-question limit |
+| `{{KEEP_AWAKE_METHOD}}` | `powertoys` or `builtin` |
+| `{{AWAKE_EXE}}` | The full path to `PowerToys.Awake.exe`; empty for `builtin` |
+| `{{AWAKE_ARGS}}` | The PowerToys Awake arguments from its `--help`, as a PowerShell array, tied to `$PID` with the display kept on. A typical value is `@('--use-pt-config','false','--display-on','true','--pid',"$PID")`. Use `@()` for `builtin`. |
+| `{{DISPLAY_FLAG}}` | `0x2` to keep the display on, `0x0` to let it sleep (used by `builtin`) |
+| `{{COMMAND_NAME}}`, `{{COMMAND_DIR}}` | The command's name and folder |
+| `{{AWAY_FLAG}}`, `{{CARD_HOOK_PATH}}`, `{{STOP_HOOK_PATH}}` | The flag and hook paths |
+| `{{INSTRUCTIONS_FILE}}` | The instructions file |
+| `{{SEND_TOOL}}`, `{{READ_THREAD_TOOL}}`, `{{READ_CHANNEL_TOOL}}` | The Slack tool names you found in Phase 0 |
+
+If I changed the timeout behaviour, rewrite steps 6 and 7 of the routing section to match.
 
 ### 1. Away-mode command: `{{COMMAND_DIR}}\{{COMMAND_NAME}}.ps1`
 
 ```powershell
 # Away mode for Claude Code sessions. While this runs in the foreground,
 # questions go to Slack (see {{CARD_HOOK_PATH}} and {{STOP_HOOK_PATH}})
-# and the laptop is kept awake. Ctrl+C or closing the terminal turns it off.
+# and the PC is kept awake. Ctrl+C or closing the window turns it off.
 #   {{COMMAND_NAME}} [on]    start (stays in the foreground)
 #   {{COMMAND_NAME}} status
 param([string]$Mode = 'on')
@@ -126,7 +166,7 @@ switch ($Mode) {
 }
 
 if (Test-AwayProcess $running) {
-  [Console]::Error.WriteLine("Away mode is already on in another terminal (pid $running).")
+  [Console]::Error.WriteLine("Away mode is already on in another window (pid $running).")
   exit 1
 }
 
@@ -135,7 +175,7 @@ New-Item -ItemType Directory -Force -Path (Split-Path $AwayFlag) | Out-Null
 $awake = $null
 try {
   if ($KeepAwake -eq 'powertoys') {
-    # The --pid argument ties Awake to this process, so it also ends if this script is killed outright.
+    # The process-ID argument ties Awake to this process, so it also ends if this script is killed outright.
     $awake = Start-Process -FilePath $AwakeExe -ArgumentList {{AWAKE_ARGS}} -WindowStyle Hidden -PassThru
   } else {
     Add-Type -Namespace Win32 -Name Power -MemberDefinition '[DllImport("kernel32.dll")] public static extern uint SetThreadExecutionState(uint esFlags);'
@@ -143,8 +183,8 @@ try {
     # Windows releases this when the process ends.
     [Win32.Power]::SetThreadExecutionState(0x80000001 -bor {{DISPLAY_FLAG}}) | Out-Null
   }
-  Write-Host 'Away mode ON: questions go to Slack; the laptop stays awake.'
-  Write-Host 'Press Ctrl+C or close this window to turn it off.'
+  Write-Host 'Away mode ON: questions go to Slack; the PC stays awake.'
+  Write-Host 'Close this window (or press Ctrl+C) to turn it off.'
   while ($true) { Start-Sleep -Seconds 1 }
 } finally {
   # Remove the flag only if it is still ours.
@@ -154,27 +194,37 @@ try {
   if ($awake -and -not $awake.HasExited) { Stop-Process -Id $awake.Id -Force -ErrorAction SilentlyContinue }
   if ($KeepAwake -ne 'powertoys') { [Win32.Power]::SetThreadExecutionState(0x80000000) | Out-Null }
   Write-Host ''
-  Write-Host 'Away mode OFF: questions show as cards again; the laptop can sleep.'
+  Write-Host 'Away mode OFF: questions show in the app again; the PC can sleep.'
 }
 ```
 
 ### 2. Launcher: `{{COMMAND_DIR}}\{{COMMAND_NAME}}.cmd`
 
-This lets me type `{{COMMAND_NAME}}` in Command Prompt or PowerShell without changing my execution policy. After Ctrl+C, Command Prompt may ask "Terminate batch job (Y/N)?"; either answer is fine, because away mode is already off by then.
+This lets me type `{{COMMAND_NAME}}` in Command Prompt or PowerShell. After Ctrl+C, Command Prompt may ask "Terminate batch job (Y/N)?"; either answer is fine, because away mode is already off by then.
 
 ```bat
 @echo off
 powershell.exe -NoProfile -ExecutionPolicy Bypass -File "%~dp0{{COMMAND_NAME}}.ps1" %*
 ```
 
-### 3. Question-card hook: `{{CARD_HOOK_PATH}}`
+### 3. Desktop shortcut (if chosen): `Claude Away.cmd` on my Desktop
+
+Double-clicking it opens a window and turns away mode on. Closing that window turns it off.
+
+```bat
+@echo off
+title Claude Away
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File "{{COMMAND_DIR}}\{{COMMAND_NAME}}.ps1"
+```
+
+### 4. Question-card hook: `{{CARD_HOOK_PATH}}`
 
 ```powershell
 # PreToolUse hook for AskUserQuestion.
 # While {{COMMAND_NAME}} is running, deny the question card (it blocks until
-# answered in the app) and point the session at the "Question routing" steps in
-# {{INSTRUCTIONS_FILE}}: ask on Slack, where workflow {{WORKFLOW_ID}} pushes the
-# question to the user's phone. Otherwise let the card through.
+# answered in the app) and point the session at the Question routing section in
+# {{INSTRUCTIONS_FILE}}: ask on Slack, which pushes to the user's phone.
+# Otherwise let the card through.
 $ErrorActionPreference = 'SilentlyContinue'
 $null = [Console]::In.ReadToEnd() # hook input is not needed
 
@@ -188,7 +238,7 @@ if (-not ($p -and $p.CommandLine -match '{{COMMAND_NAME}}')) {
   exit 0
 }
 
-$reason = 'Away mode is on, so the question card is off. Follow "Question routing" in {{INSTRUCTIONS_FILE}}: post each question to Slack now and check about every 10 seconds (decisions: {{DECISION_MINUTES}} min, then your recommendation; action approvals: {{APPROVAL_MINUTES}} min, then pause).'
+$reason = 'Away mode is on, so the question card is off. Follow the Question routing section in {{INSTRUCTIONS_FILE}}: post each question to Slack now and check about every 10 seconds (decisions: {{DECISION_MINUTES}} min, then your recommendation; action approvals: {{APPROVAL_MINUTES}} min, then pause).'
 
 @{
   hookSpecificOutput = @{
@@ -199,12 +249,12 @@ $reason = 'Away mode is on, so the question card is off. Follow "Question routin
 } | ConvertTo-Json -Compress -Depth 5
 ```
 
-### 4. End-of-turn hook: `{{STOP_HOOK_PATH}}`
+### 5. End-of-turn hook: `{{STOP_HOOK_PATH}}`
 
 ```powershell
 # Stop hook. While {{COMMAND_NAME}} is running, keep a session from ending its
 # turn with a question or approval request left waiting in the app; it has to go
-# to Slack instead (see "Question routing" in {{INSTRUCTIONS_FILE}}).
+# to Slack instead (see the Question routing section in {{INSTRUCTIONS_FILE}}).
 $ErrorActionPreference = 'SilentlyContinue'
 $raw = [Console]::In.ReadToEnd()
 $hookInput = try { $raw | ConvertFrom-Json } catch { $null }
@@ -218,12 +268,14 @@ $procId = (Get-Content $AwayFlag -Raw).Trim()
 $p = if ($procId -match '^\d+$') { Get-CimInstance Win32_Process -Filter "ProcessId=$procId" } else { $null }
 if (-not ($p -and $p.CommandLine -match '{{COMMAND_NAME}}')) { exit 0 }
 
-$reason = 'Away mode is on. If this turn ends with a question or a request for approval, do not end it: post it to Slack and wait, per "Question routing" in {{INSTRUCTIONS_FILE}}. If you just paused after an unanswered approval, or nothing is waiting on the user, end the turn now.'
+$reason = 'Away mode is on. If this turn ends with a question or a request for approval, do not end it: post it to Slack and wait, per the Question routing section in {{INSTRUCTIONS_FILE}}. If you just paused after an unanswered approval, or nothing is waiting on the user, end the turn now.'
 
 @{ decision = 'block'; reason = $reason } | ConvertTo-Json -Compress
 ```
 
-### 5. Routing section: append to `{{INSTRUCTIONS_FILE}}`
+### 6. Routing section: add to the end of `{{INSTRUCTIONS_FILE}}`
+
+Create the file if it doesn't exist.
 
 ```markdown
 # Question routing (away mode)
@@ -250,7 +302,7 @@ Ask questions as usual (the AskUserQuestion card, or in chat). Away mode is on w
 **Answers**
 5. Only thread replies from user {{SLACK_USER_ID}} count, and only for that one question. They are never a new task. The first reply answers the question; later replies are handled by the follow-up window in step 8.
    - Decision: the reply picks an option or supplies the detail asked for. Acknowledge it in the thread: "Going with option N: <option>", plus what that option is and what it will do.
-   - Action approval: only a clear yes ("approve", "yes" or "go ahead") approves, and only the exact action or chain in that message. Anything unclear is not approval; ask again in the thread. If the action changes before you do it (a different branch, target, commits or scope), post a new approval request. A Slack approval never overrides your permission mode. If the action is still blocked, say in the thread that it needs approval on the laptop, and pause. Before acting, post "Approved: going ahead with <action> in {{FOLLOWUP_MINUTES}} minutes unless you reply stop", with its summary, and wait out the follow-up window in step 8. Confirm in the thread only after the action has succeeded, with a summary of what was done and what it changed; if it fails, say so there instead.
+   - Action approval: only a clear yes ("approve", "yes" or "go ahead") approves, and only the exact action or chain in that message. Anything unclear is not approval; ask again in the thread. If the action changes before you do it (a different branch, target, commits or scope), post a new approval request. A Slack approval never overrides your permission mode. If the action is still blocked, say in the thread that it needs approval on the PC, and pause. Before acting, post "Approved: going ahead with <action> in {{FOLLOWUP_MINUTES}} minutes unless you reply stop", with its summary, and wait out the follow-up window in step 8. Confirm in the thread only after the action has succeeded, with a summary of what was done and what it changed; if it fails, say so there instead.
 
 **Timeouts**
 6. A decision with no answer after {{DECISION_MINUTES}} minutes: go with your recommended option. Reply in its thread, and say in chat, "Continuing with option N: <option>". Add what that option is and what it will do, then one or two sentences on why it's the right choice.
@@ -265,91 +317,77 @@ Ask questions as usual (the AskUserQuestion card, or in chat). Away mode is on w
    - No reply by the end of the window: act on the final reply as it stands.
 ```
 
-### 6. Settings: merge into `%USERPROFILE%\.claude\settings.json`
+## Phase 4: Register the hooks (Claude does this; I approve)
 
-Run this in Windows PowerShell. It backs up the file and adds:
-- the two hooks
-- an auto-mode rule that lets sessions use the Slack channel without a permission prompt
-- auto mode as the default permission mode
+Add these entries to `%USERPROFILE%\.claude\settings.json` with your file-editing tools. If the file doesn't exist, create it.
+- Back it up first, read it, and add to the existing `hooks` arrays and `autoMode.allow` list instead of replacing them.
+- If `autoMode.allow` doesn't exist yet, start it with `"$defaults"` so the built-in rules still apply.
+- Leave out `permissions.defaultMode` if it's already `auto` or I said no.
+- In JSON, write each backslash in a path as `\\`.
+- Don't set `askUserQuestionTimeout`; the desktop app ignores it.
+- Afterwards, re-read the file and confirm it's still valid JSON.
 
-It writes UTF-8 without a byte-order mark. If auto mode was already the default, or I said no to it in question 13, delete the block marked `# default permission mode` first. If auto mode blocks you from running it, give it to me to run.
-
-```powershell
-$path = Join-Path $env:USERPROFILE '.claude\settings.json'
-if (-not (Test-Path $path)) { [IO.File]::WriteAllText($path, '{}') }
-Copy-Item $path "$path.bak" -Force
-$s = Get-Content $path -Raw | ConvertFrom-Json
-
-function Set-Default($obj, [string]$name, $value) {
-  if (-not ($obj.PSObject.Properties.Name -contains $name)) {
-    $obj | Add-Member -NotePropertyName $name -NotePropertyValue $value
+```json
+{
+  "permissions": { "defaultMode": "auto" },
+  "hooks": {
+    "PreToolUse": [
+      { "matcher": "AskUserQuestion", "hooks": [ { "type": "command", "command": "powershell.exe -NoProfile -ExecutionPolicy Bypass -File \"{{CARD_HOOK_PATH}}\"", "timeout": 5 } ] }
+    ],
+    "Stop": [
+      { "hooks": [ { "type": "command", "command": "powershell.exe -NoProfile -ExecutionPolicy Bypass -File \"{{STOP_HOOK_PATH}}\"", "timeout": 5 } ] }
+    ]
+  },
+  "autoMode": {
+    "allow": [
+      "$defaults",
+      "Posting to and reading the user's private Slack channel {{CHANNEL_NAME}} ({{CHANNEL_ID}}) with the Slack MCP tools {{SEND_TOOL}}, {{READ_THREAD_TOOL}} and {{READ_CHANNEL_TOOL}}, to ask the user a question while away mode ({{COMMAND_NAME}}) is on"
+    ]
   }
 }
-
-$cardCmd = 'powershell.exe -NoProfile -ExecutionPolicy Bypass -File "{{CARD_HOOK_PATH}}"'
-$stopCmd = 'powershell.exe -NoProfile -ExecutionPolicy Bypass -File "{{STOP_HOOK_PATH}}"'
-
-Set-Default $s 'hooks' ([pscustomobject]@{})
-Set-Default $s.hooks 'PreToolUse' @()
-Set-Default $s.hooks 'Stop' @()
-$s.hooks.PreToolUse = @($s.hooks.PreToolUse) + [pscustomobject]@{
-  matcher = 'AskUserQuestion'
-  hooks   = @([pscustomobject]@{ type = 'command'; command = $cardCmd; timeout = 5 })
-}
-$s.hooks.Stop = @($s.hooks.Stop) + [pscustomobject]@{
-  hooks = @([pscustomobject]@{ type = 'command'; command = $stopCmd; timeout = 5 })
-}
-
-Set-Default $s 'autoMode' ([pscustomobject]@{})
-Set-Default $s.autoMode 'allow' @('$defaults')
-$s.autoMode.allow = @($s.autoMode.allow) + "Posting to and reading the user's private Slack channel {{CHANNEL_NAME}} ({{CHANNEL_ID}}) with the Slack MCP tools {{SEND_TOOL}}, {{READ_THREAD_TOOL}} and {{READ_CHANNEL_TOOL}}, to ask the user a question while away mode ({{COMMAND_NAME}}) is on"
-
-# default permission mode
-Set-Default $s 'permissions' ([pscustomobject]@{})
-if ($s.permissions.PSObject.Properties.Name -contains 'defaultMode') { $s.permissions.defaultMode = 'auto' }
-else { $s.permissions | Add-Member -NotePropertyName 'defaultMode' -NotePropertyValue 'auto' }
-
-[IO.File]::WriteAllText($path, ($s | ConvertTo-Json -Depth 32))
-'OK'
 ```
 
-Then confirm that the file still parses and both hooks are registered:
+If the edit is blocked, don't work around it. Ask me to approve it, or tell me how to switch to a permission mode that lets me approve it.
 
-```powershell
-$s = Get-Content (Join-Path $env:USERPROFILE '.claude\settings.json') -Raw | ConvertFrom-Json
-@($s.hooks.PreToolUse | Where-Object matcher -eq 'AskUserQuestion').Count
-@($s.hooks.Stop | Where-Object { $_.hooks.command -match 'away-stop' }).Count
-```
+## Phase 5: Test everything (Claude does this; I help with my phone)
 
-Both counts should be 1. Don't set `askUserQuestionTimeout`; the desktop app ignores it.
+Tell me the result of each test in plain words. These scripts are new on Windows, so treat this as their first real run. Fix and re-test anything that fails.
 
-## Slack workflow
-
-Walk me through creating it in Slack's Workflow Builder:
-1. **Trigger:** "When a message is posted with keywords", in the channel from question 1, with one keyword group containing the trigger phrase from question 3.
-2. **Add exactly one step:** "Reply to a message in thread".
-   - Message to reply to: the posted message.
-   - Reply text: `@<me> Claude needs a decision.`, mentioning me so my phone gets a push.
-   - Leave "Also send to conversation" unticked.
-3. **Publish it.** It won't fire until it's published.
-
-## Test before calling it done
-
-1. **Pipe-test the hooks.** Pipe input with `'{}' | powershell.exe -NoProfile -ExecutionPolicy Bypass -File <hook>`.
-   - With no away flag, both hooks print nothing.
-   - With away mode running, the question-card hook prints the deny JSON.
-   - With away mode running, the end-of-turn hook prints `"decision":"block"` for `{"stop_hook_active":false}`, and nothing for `{"stop_hook_active":true}`.
-2. **Test the command's lifecycle.**
-   - **Start:** launch it in a new window with `Start-Process powershell.exe -ArgumentList '-NoProfile','-ExecutionPolicy','Bypass','-File','<path to .ps1>'`. Check that the flag holds its PID and `{{COMMAND_NAME}} status` says ON. For PowerToys, also check that `PowerToys.Awake` is running. If I agree, ask me to run `powercfg /requests` in an administrator terminal to confirm the keep-awake request.
-   - **Hard kill:** stop it with `Stop-Process -Id <pid> -Force`. Check that the question-card hook removes the stale flag and lets the card through, and that `PowerToys.Awake`, if used, has exited.
-   - **Ctrl+C:** ask me to run `{{COMMAND_NAME}}` in my own terminal and press Ctrl+C. Check that the flag is gone and status says OFF.
-   - **Closing the window:** ask me to start it again and close the window. Check that the flag is either gone or treated as stale by the hooks.
-3. **Run a live test with me**, with away mode on in my terminal:
-   1. Ask one decision and one action approval in a single AskUserQuestion call, and confirm the hook blocks it.
-   2. Post both to Slack. I confirm my phone buzzed and answer both. Check that you read my replies within about 10–15 seconds, and that you do only the approved action. Use a harmless stand-in action, such as creating an empty file in a temporary folder. After you acknowledge the decision, I post a correction in the same thread during the follow-up window; use a 1-minute window for the test. Check that you post an updated reply, restart the window, and act only on the corrected choice.
-   3. Post one more decision and let it time out. Use a 2-minute timeout for the test and say so in the message. Check that it posts "Continuing with option N…" with a summary.
-   4. Post one more action approval and let it time out the same way. Check that it posts "Paused…" and does nothing.
+1. **Hooks.** Pipe input into each hook with `'{}' | powershell.exe -NoProfile -ExecutionPolicy Bypass -File <hook>`.
+   - With away mode off, both print nothing.
+   - With away mode on, the question-card hook prints a "deny".
+   - With away mode on, the end-of-turn hook prints `"block"` for `{"stop_hook_active":false}`, and nothing for `{"stop_hook_active":true}`.
+2. **Starting and hard-stopping.**
+   1. Start the command in a new window with `Start-Process powershell.exe -ArgumentList '-NoProfile','-ExecutionPolicy','Bypass','-File','<path to .ps1>'`.
+   2. Check that the flag holds its PID, that `{{COMMAND_NAME}} status` says ON, and, for PowerToys, that `PowerToys.Awake` is running.
+   3. Stop it with `Stop-Process -Id <pid> -Force`.
+   4. Check that the question-card hook removes the leftover flag and lets questions through, and that `PowerToys.Awake` (if used) has exited.
+3. **Live test with me.** Ask me to double-click **Claude Away** on the Desktop to turn away mode on. Then:
+   1. Ask one decision and one action approval in a single question card, and confirm the hook blocks it.
+   2. Post both to Slack. I tell you whether my phone buzzed and answer both. Check that you read my replies within about 10–15 seconds, and that you do only the approved action. Use a harmless one, such as creating an empty file in a temporary folder.
+   3. After you acknowledge the decision, I post a correction in its thread during the follow-up window. Check that you post an updated reply and act only on the corrected choice. Use a 1-minute window for this test.
+   4. Post one more decision and one more approval, and let both time out. Use 2 minutes for the test and say so in the messages. Check that the decision posts "Continuing with option N…" with a summary, and that the approval posts "Paused…" and does nothing.
    5. End your turn while away mode is on, and check that the end-of-turn hook stops you once.
-4. **Report back.** Give me the result of each test and anything that isn't verified. Remind me that only sessions started after setup pick this up.
+   6. Ask me to press Ctrl+C in the Claude Away window, check that away mode is off, then ask me to start it again and close the window, and check again. A closed window may leave the flag behind; the hooks should then treat it as stale.
+4. Delete any test files you created, after asking me.
 
-When everything passes, ask me before deleting any test files or backups you created.
+## Phase 6: Hand-off
+
+Finish with a short, friendly summary in plain words:
+- **Daily use:** before leaving, double-click **Claude Away** on the Desktop (or run `{{COMMAND_NAME}}`). Keep the PC plugged in and awake. To stop, close that window. Only sessions started after setup use away mode.
+- **Answering:** reply in the question's Slack thread. Use `approve` or `no` for approvals, or the option number or a few words for decisions.
+- **Troubleshooting:**
+  - No phone alert: check Slack notifications are on, and that the workflow is published.
+  - Questions don't go to Slack: check away mode is on with `{{COMMAND_NAME}} status`, and that the session was started after setup.
+- **Undo:** to remove everything, delete the command files, the Desktop shortcut and the two hooks; remove the hook entries and the allow rule from `settings.json`; remove the Question routing section from `{{INSTRUCTIONS_FILE}}`; uninstall PowerToys if it was installed only for this; and delete the Slack workflow and channel if I want. Offer to do all of this for me.
+
+## Facts about Claude Code and Slack (design around these)
+
+- **Cards block.** The desktop app's question card (AskUserQuestion) waits until it's answered, and the desktop app ignores `askUserQuestionTimeout`. So in away mode the card has to be blocked and the question sent to Slack instead.
+- **End-of-turn questions skip the card.** Sessions often ask at the end of a turn instead, especially for approvals ("Want me to push?"). The Stop hook catches those.
+- **My own posts don't notify me.** Slack doesn't push notifications for messages I post myself, and the Slack connector posts as me. A workflow reply that @mentions me does push.
+- **The workflow fires on connector posts and on thread replies.** Messages posted through the Slack connector (shown as "Sent using Claude") trigger a keyword workflow, but only once it's published. Thread replies trigger it too, which is why every message must start with the trigger phrase.
+- **Chat answers reach a waiting session.** A message I type in chat while a session is working reaches it mid-turn with its next tool result.
+- **Tool calls run one after another.** Calls sent in one message don't run at the same time, so each check round takes the wait plus the reads plus your response time.
+- **Closing a window may skip cleanup.** Windows gives a closing console window only a few seconds, so the script's cleanup may not run. The hooks check that the away-mode process is really alive, and clean up a stale flag themselves.
+- **Remote Control may be off.** Some organizations disable it; this setup doesn't need it.
