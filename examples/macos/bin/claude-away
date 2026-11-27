@@ -1,0 +1,58 @@
+#!/bin/bash
+# Away mode for Claude Code sessions. While this runs in the foreground,
+# questions go straight to Slack (see ~/.claude/hooks/away-question.sh)
+# and the Mac and its display are kept awake. Ctrl+C or closing the terminal tab
+# turns it off.
+#   claude-away [on]    start (stays in the foreground)
+#   claude-away status
+set -euo pipefail
+
+AWAY_FLAG="$HOME/.claude/away" # holds the PID of the running claude-away
+
+is_away_process() { # pid
+  [[ -n "${1:-}" ]] && ps -p "$1" -o command= 2>/dev/null | grep -q "claude-away"
+}
+
+case "${1:-on}" in
+  on) ;;
+  status)
+    pid=$(cat "$AWAY_FLAG" 2>/dev/null || true)
+    if is_away_process "$pid"; then echo "Away mode ON (pid $pid)"; else echo "Away mode OFF"; fi
+    exit 0
+    ;;
+  *)
+    echo "usage: claude-away [on|status]" >&2
+    exit 2
+    ;;
+esac
+
+running=$(cat "$AWAY_FLAG" 2>/dev/null || true)
+if is_away_process "$running"; then
+  echo "Away mode is already on in another terminal (pid $running)." >&2
+  exit 1
+fi
+
+CAFFEINATE_PID=""
+cleanup() {
+  trap - EXIT INT TERM HUP
+  # Remove the flag only if it is still ours.
+  if [[ "$(cat "$AWAY_FLAG" 2>/dev/null || true)" == "$$" ]]; then
+    rm -f "$AWAY_FLAG"
+  fi
+  [[ -n "$CAFFEINATE_PID" ]] && kill "$CAFFEINATE_PID" 2>/dev/null || true
+  echo
+  echo "Away mode OFF: questions show as cards again; the Mac can sleep."
+}
+trap cleanup EXIT
+trap 'exit 130' INT
+trap 'exit 129' HUP
+trap 'exit 143' TERM
+
+echo "$$" >"$AWAY_FLAG"
+# -w ties caffeinate to this process, so it also ends if this script is killed outright.
+caffeinate -dis -w "$$" &
+CAFFEINATE_PID=$!
+
+echo "Away mode ON: questions go straight to Slack; the Mac and display stay awake."
+echo "Keep the lid open. Press Ctrl+C or close this tab to turn it off."
+wait "$CAFFEINATE_PID"

@@ -68,6 +68,8 @@ Then:
 
 New sessions pick up away mode once setup is done.
 
+Want to see the finished files, or set it up by hand? [`examples/macos/`](examples/macos/) has the scripts, hooks, routing rules and settings snippet from a working macOS setup, with personal values replaced by placeholders.
+
 ## Using it
 
 ```bash

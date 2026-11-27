@@ -1,0 +1,33 @@
+# macOS reference setup
+
+These are the files from a working claude-away setup on macOS, with every personal value replaced by a `{{PLACEHOLDER}}`. They're the same files the [macOS setup prompt](../../prompts/mac-setup-prompt.md) builds for you.
+
+The easiest way to set up claude-away is to paste that prompt into Claude Code: it asks for your values, writes these files, merges the settings and tests everything. Use these files if you'd rather see the finished result, or install it by hand.
+
+| File | Install to | What it does |
+|---|---|---|
+| [`bin/claude-away`](bin/claude-away) | a folder on your `PATH`, e.g. `~/.local/bin/` | The away-mode command. Writes its PID to `~/.claude/away`, keeps the Mac awake with `caffeinate -dis`, and cleans up on Ctrl+C or tab close. |
+| [`hooks/away-question.sh`](hooks/away-question.sh) | `~/.claude/hooks/` | `PreToolUse` hook on `AskUserQuestion`. While away mode is on, it blocks the question card and points the session at the routing rules. It also removes a stale flag. |
+| [`hooks/away-stop.sh`](hooks/away-stop.sh) | `~/.claude/hooks/` | `Stop` hook. While away mode is on, it stops a session from ending its turn with a question still waiting. |
+| [`claude-md-section.md`](claude-md-section.md) | append to `~/.claude/CLAUDE.md` | The routing rules every session follows: how to post, check, decide and time out. |
+| [`settings-snippet.json`](settings-snippet.json) | merge into `~/.claude/settings.json` | Registers both hooks, makes auto mode the default and lets sessions use the Slack channel without a permission prompt. |
+
+## Placeholders
+
+| Placeholder | Replace with |
+|---|---|
+| `{{CHANNEL_ID}}` | Your private Slack channel's ID (starts with `C`) |
+| `{{CHANNEL_NAME}}` | Its name, e.g. `#yourname-claude-questions` |
+| `{{SLACK_USER_ID}}` | Your Slack user ID (starts with `U`) |
+| `{{TRIGGER_PHRASE}}` | The phrase your Slack workflow matches, e.g. `claude question 123456789` |
+
+The timeouts in the files are the defaults: decisions 10 minutes, action approvals 30 minutes, checks about every 10 seconds (`sleep 5` per round), at most 4 open questions and a 2-minute follow-up window. If you change any of them, change them in every file that mentions them: `claude-md-section.md` and the hook messages.
+
+## By hand
+
+1. Create the private Slack channel and the keyword workflow, as described in the macOS setup prompt.
+2. Copy the files to the locations above, replace the placeholders and run `chmod +x` on the scripts.
+3. Merge `settings-snippet.json` into `~/.claude/settings.json`. Don't replace the file: add to the existing `hooks` arrays and `autoMode.allow`. Requires `jq`.
+4. Start a new Claude Code session, run `claude-away` in a terminal, and ask the session to ask you something.
+
+> The Windows version lives only in the [Windows setup prompt](../../prompts/windows-setup-prompt.md) for now. It hasn't been run on a real Windows machine yet.
