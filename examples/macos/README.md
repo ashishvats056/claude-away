@@ -1,8 +1,8 @@
 # macOS reference setup
 
-These are the files from a working claude-away setup on macOS, with every personal value replaced by a `{{PLACEHOLDER}}`. They're the same files the [macOS setup prompt](../../prompts/mac-setup-prompt.md) builds for you.
+These are the files from a working claude-away setup on macOS, with every personal value replaced by a `{{PLACEHOLDER}}`. The [macOS setup prompt](../../prompts/mac-setup-prompt.md) builds the same files for you (the wording of a few messages differs slightly). They need nothing beyond what ships with macOS.
 
-The easiest way to set up claude-away is to paste that prompt into Claude Code: it asks for your values, writes these files, merges the settings and tests everything. Use these files if you'd rather see the finished result, or install it by hand.
+**You don't need these to get started.** Paste the setup prompt into Claude Code and it does everything for you: it checks your setup, connects Slack, creates the channel, writes these files, adds a Desktop shortcut and tests it all. Use these files if you'd rather see the finished result, or install it by hand.
 
 | File | Install to | What it does |
 |---|---|---|
@@ -27,7 +27,7 @@ The timeouts in the files are the defaults: decisions 10 minutes, action approva
 
 1. Create the private Slack channel and the keyword workflow, as described in the macOS setup prompt.
 2. Copy the files to the locations above, replace the placeholders and run `chmod +x` on the scripts.
-3. Merge `settings-snippet.json` into `~/.claude/settings.json`. Don't replace the file: add to the existing `hooks` arrays and `autoMode.allow`. Requires `jq`.
+3. Merge `settings-snippet.json` into `~/.claude/settings.json`. Don't replace the file: add to the existing `hooks` arrays and `autoMode.allow`, and keep it valid JSON.
 4. Start a new Claude Code session, run `claude-away` in a terminal, and ask the session to ask you something.
 
 > The Windows version lives only in the [Windows setup prompt](../../prompts/windows-setup-prompt.md) for now. It hasn't been run on a real Windows machine yet.
