@@ -77,6 +77,16 @@ claude-away status   # check whether it's on, from another terminal
 
 Press Ctrl+C or close the terminal to turn it off. Your laptop has to stay on and connected, so keep the lid open.
 
+## Known limits
+
+- **The Windows version is untested.** The PowerShell scripts in the Windows prompt haven't been run on a real Windows machine yet. The prompt's own test steps (hook pipe tests, start, Ctrl+C, window close, hard kill and a live Slack round trip) are the first real check, so run them all.
+- **Slack can't approve permission prompts.** A Slack "approve" lets the session go ahead, but it never overrides Claude Code's permission system. If your permission mode still blocks the action, the session pauses until you approve it on the laptop.
+- **Checks land near 10 seconds, not exactly.** Each check round is a short sleep plus the thread reads, plus the model's own response time. Expect roughly 10–12 seconds between checks.
+- **The question card can't time out.** The desktop app's question card waits until it's answered and ignores `askUserQuestionTimeout`. That's why away mode blocks the card instead of letting it time out.
+- **Waiting costs tokens.** Every check round is a model turn, so a question that waits the full timeout costs noticeably more than one you answer quickly.
+- **Your laptop has to stay on.** Keep-awake tools stop idle sleep, but closing the lid can still put the machine to sleep, and a sleeping or offline laptop can't post or read Slack.
+- **It's built on instructions, not code.** The hooks enforce when a question goes to Slack, but how a session posts, checks and decides comes from the routing section in `CLAUDE.md`. Sessions follow it well, but test it on your own setup before you rely on it for anything important.
+
 ## License
 
 [MIT](LICENSE)
