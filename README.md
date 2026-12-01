@@ -101,9 +101,12 @@ Before you step away, **double-click Claude Away on your Desktop.** A window ope
 From a terminal, you can do the same:
 
 ```bash
-claude-away          # turn away mode on (stays in the foreground)
-claude-away status   # check whether it's on, from another terminal
+claude-away            # turn away mode on until you stop it (stays in the foreground)
+claude-away -t 3600    # turn away mode on for one hour, then off by itself
+claude-away status     # check whether it's on, from another terminal
 ```
+
+`-t SECONDS` is optional. With it, away mode turns itself off completely when the time is up: the keep-awake stops (on macOS, `caffeinate` gets the same `-t`) and questions show in the app again. Without it, away mode stays on until you close the window or press Ctrl+C.
 
 Your computer has to stay on and connected, so keep it plugged in with the lid open. To answer, reply in the question's Slack thread: `approve` or `no` for approvals, or an option number or a few words for decisions.
 

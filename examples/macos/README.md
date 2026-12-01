@@ -6,7 +6,7 @@ These are the files from a working claude-away setup on macOS, with every person
 
 | File | Install to | What it does |
 |---|---|---|
-| [`bin/claude-away`](bin/claude-away) | a folder on your `PATH`, e.g. `~/.local/bin/` | The away-mode command. Writes its PID to `~/.claude/away`, keeps the Mac awake with `caffeinate -dis`, and cleans up on Ctrl+C or tab close. |
+| [`bin/claude-away`](bin/claude-away) | a folder on your `PATH`, e.g. `~/.local/bin/` | The away-mode command. Writes its PID to `~/.claude/away`, keeps the Mac awake with `caffeinate -dis`, and cleans up on Ctrl+C or tab close. Optional `-t SECONDS` (e.g. `claude-away -t 3600`) passes the same `-t` to `caffeinate` and turns away mode off by itself when the time is up. |
 | [`hooks/away-question.sh`](hooks/away-question.sh) | `~/.claude/hooks/` | `PreToolUse` hook on `AskUserQuestion`. While away mode is on, it blocks the question card and points the session at the routing rules. It also removes a stale flag. |
 | [`hooks/away-stop.sh`](hooks/away-stop.sh) | `~/.claude/hooks/` | `Stop` hook. While away mode is on, it stops a session from ending its turn with a question still waiting. |
 | [`claude-md-section.md`](claude-md-section.md) | append to `~/.claude/CLAUDE.md` | The routing rules every session follows: how to post, check, decide and time out. |

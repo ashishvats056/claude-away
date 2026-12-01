@@ -6,7 +6,7 @@
 
 When I step away from this PC, I want my Claude Code sessions to keep working instead of waiting for me.
 
-- I turn **away mode** on with one double-click or one command, and off by closing that window (or Ctrl+C).
+- I turn **away mode** on with one double-click or one command, and off by closing that window (or Ctrl+C). If I want, the command can also turn itself off after a set time, for example `claude-away -t 3600` for one hour.
 - While away mode is on, every question a session needs me to answer goes to a private Slack channel, and my phone gets a notification.
 - I answer in the question's Slack thread, or in the session chat if I'm back at the PC.
 - There are two kinds of question:
@@ -139,10 +139,15 @@ If I changed the timeout behaviour, rewrite steps 6 and 7 of the routing section
 # Away mode for Claude Code sessions. While this runs in the foreground,
 # questions go to Slack (see {{CARD_HOOK_PATH}} and {{STOP_HOOK_PATH}})
 # and the PC is kept awake. Ctrl+C or closing the window turns it off.
-#   {{COMMAND_NAME}} [on]    start (stays in the foreground)
+#   {{COMMAND_NAME}} [on] [-t SECONDS]   start (stays in the foreground); with -t,
+#                                        turn off by itself after SECONDS
 #   {{COMMAND_NAME}} status
-param([string]$Mode = 'on')
+param(
+  [string]$Mode = 'on',
+  [Alias('t')][string]$Seconds = '' # optional: turn off by itself after this many seconds
+)
 $ErrorActionPreference = 'Stop'
+$Usage = 'usage: {{COMMAND_NAME}} [on] [-t SECONDS] | {{COMMAND_NAME}} status'
 
 $AwayFlag = '{{AWAY_FLAG}}'          # holds the PID of the running {{COMMAND_NAME}}
 $KeepAwake = '{{KEEP_AWAKE_METHOD}}' # 'powertoys' or 'builtin'
@@ -154,6 +159,14 @@ function Test-AwayProcess([string]$ProcId) {
   return [bool]($p -and $p.CommandLine -match '{{COMMAND_NAME}}')
 }
 
+function Format-Duration([int]$s) { # seconds -> e.g. 1h 05m
+  if ($s -ge 3600) { return '{0}h {1:00}m' -f [math]::Floor($s / 3600), [math]::Floor(($s % 3600) / 60) }
+  if ($s -ge 60) { return '{0}m {1:00}s' -f [math]::Floor($s / 60), ($s % 60) }
+  return "${s}s"
+}
+
+if ($Seconds -ne '' -and $Seconds -notmatch '^[1-9][0-9]*$') { [Console]::Error.WriteLine($Usage); exit 2 }
+
 $running = if (Test-Path $AwayFlag) { (Get-Content $AwayFlag -Raw).Trim() } else { '' }
 
 switch ($Mode) {
@@ -162,7 +175,7 @@ switch ($Mode) {
     if (Test-AwayProcess $running) { "Away mode ON (pid $running)" } else { 'Away mode OFF' }
     exit 0
   }
-  default { [Console]::Error.WriteLine('usage: {{COMMAND_NAME}} [on|status]'); exit 2 }
+  default { [Console]::Error.WriteLine($Usage); exit 2 }
 }
 
 if (Test-AwayProcess $running) {
@@ -183,9 +196,16 @@ try {
     # Windows releases this when the process ends.
     [Win32.Power]::SetThreadExecutionState(0x80000001 -bor {{DISPLAY_FLAG}}) | Out-Null
   }
+  # With -t, the loop ends at the deadline and the finally block turns away mode off
+  # completely. PowerToys Awake is tied to this process, so it stops too.
+  $deadline = if ($Seconds) { (Get-Date).AddSeconds([int]$Seconds) } else { $null }
   Write-Host 'Away mode ON: questions go to Slack; the PC stays awake.'
+  if ($deadline) {
+    Write-Host ('It turns off by itself in {0} (until {1:HH:mm}).' -f (Format-Duration ([int]$Seconds)), $deadline)
+  }
   Write-Host 'Close this window (or press Ctrl+C) to turn it off.'
-  while ($true) { Start-Sleep -Seconds 1 }
+  while (-not $deadline -or (Get-Date) -lt $deadline) { Start-Sleep -Seconds 1 }
+  Write-Host ("Time's up after {0}." -f (Format-Duration ([int]$Seconds)))
 } finally {
   # Remove the flag only if it is still ours.
   if ((Test-Path $AwayFlag) -and ((Get-Content $AwayFlag -Raw).Trim() -eq "$PID")) {
@@ -362,19 +382,24 @@ Tell me the result of each test in plain words. These scripts are new on Windows
    2. Check that the flag holds its PID, that `{{COMMAND_NAME}} status` says ON, and, for PowerToys, that `PowerToys.Awake` is running.
    3. Stop it with `Stop-Process -Id <pid> -Force`.
    4. Check that the question-card hook removes the leftover flag and lets questions through, and that `PowerToys.Awake` (if used) has exited.
-3. **Live test with me.** Ask me to double-click **Claude Away** on the Desktop to turn away mode on. Then:
+3. **Timer.** Start the command in a new window with `-t 5` added to its arguments.
+   - While it runs, `status` should say ON.
+   - About 7 seconds later, check that it exited by itself, removed the away flag and, for PowerToys, that `PowerToys.Awake` has exited.
+   - Check that bad values (`-t 0`, `-t abc`) are rejected with the usage message and exit code 2.
+   - Check that without `-t`, it keeps running until stopped.
+4. **Live test with me.** Ask me to double-click **Claude Away** on the Desktop to turn away mode on. Then:
    1. Ask one decision and one action approval in a single question card, and confirm the hook blocks it.
    2. Post both to Slack. I tell you whether my phone buzzed and answer both. Check that you read my replies within about 10–15 seconds, and that you do only the approved action. Use a harmless one, such as creating an empty file in a temporary folder.
    3. After you acknowledge the decision, I post a correction in its thread during the follow-up window. Check that you post an updated reply and act only on the corrected choice. Use a 1-minute window for this test.
    4. Post one more decision and one more approval, and let both time out. Use 2 minutes for the test and say so in the messages. Check that the decision posts "Continuing with option N…" with a summary, and that the approval posts "Paused…" and does nothing.
    5. End your turn while away mode is on, and check that the end-of-turn hook stops you once.
    6. Ask me to press Ctrl+C in the Claude Away window, check that away mode is off, then ask me to start it again and close the window, and check again. A closed window may leave the flag behind; the hooks should then treat it as stale.
-4. Delete any test files you created, after asking me.
+5. Delete any test files you created, after asking me.
 
 ## Phase 6: Hand-off
 
 Finish with a short, friendly summary in plain words:
-- **Daily use:** before leaving, double-click **Claude Away** on the Desktop (or run `{{COMMAND_NAME}}`). Keep the PC plugged in and awake. To stop, close that window. Only sessions started after setup use away mode.
+- **Daily use:** before leaving, double-click **Claude Away** on the Desktop (or run `{{COMMAND_NAME}}`). Keep the PC plugged in and awake. To stop, close that window. For a fixed time, run `{{COMMAND_NAME}} -t SECONDS` (for example `{{COMMAND_NAME}} -t 3600` for one hour); it turns everything off by itself when the time is up. Only sessions started after setup use away mode.
 - **Answering:** reply in the question's Slack thread. Use `approve` or `no` for approvals, or the option number or a few words for decisions.
 - **Troubleshooting:**
   - No phone alert: check Slack notifications are on, and that the workflow is published.

@@ -6,7 +6,7 @@
 
 When I step away from this Mac, I want my Claude Code sessions to keep working instead of waiting for me.
 
-- I turn **away mode** on with one double-click or one command, and off by closing that window (or Ctrl+C).
+- I turn **away mode** on with one double-click or one command, and off by closing that window (or Ctrl+C). If I want, the command can also turn itself off after a set time, for example `claude-away -t 3600` for one hour.
 - While away mode is on, every question a session needs me to answer goes to a private Slack channel, and my phone gets a notification.
 - I answer in the question's Slack thread, or in the session chat if I'm back at the Mac.
 - There are two kinds of question:
@@ -132,28 +132,54 @@ If I changed the timeout behaviour, rewrite steps 6 and 7 of the routing section
 # Away mode for Claude Code sessions. While this runs in the foreground,
 # questions go to Slack (see {{CARD_HOOK_PATH}} and {{STOP_HOOK_PATH}})
 # and the Mac is kept awake. Ctrl+C or closing the terminal window turns it off.
-#   {{COMMAND_NAME}} [on]    start (stays in the foreground)
+#   {{COMMAND_NAME}} [on] [-t SECONDS]   start (stays in the foreground); with -t,
+#                                        turn off by itself after SECONDS
 #   {{COMMAND_NAME}} status
 set -euo pipefail
 
 AWAY_FLAG="{{AWAY_FLAG}}" # holds the PID of the running {{COMMAND_NAME}}
 
+usage() {
+  echo "usage: {{COMMAND_NAME}} [on] [-t SECONDS] | {{COMMAND_NAME}} status" >&2
+  exit 2
+}
+
 is_away_process() { # pid
   [[ -n "${1:-}" ]] && ps -p "$1" -o command= 2>/dev/null | grep -q "{{COMMAND_NAME}}"
 }
 
-case "${1:-on}" in
-  on) ;;
-  status)
-    pid=$(cat "$AWAY_FLAG" 2>/dev/null || true)
-    if is_away_process "$pid"; then echo "Away mode ON (pid $pid)"; else echo "Away mode OFF"; fi
-    exit 0
-    ;;
-  *)
-    echo "usage: {{COMMAND_NAME}} [on|status]" >&2
-    exit 2
-    ;;
-esac
+human_duration() { # seconds -> e.g. 1h 05m
+  local s=$1
+  if ((s >= 3600)); then
+    printf '%dh %02dm' $((s / 3600)) $((s % 3600 / 60))
+  elif ((s >= 60)); then
+    printf '%dm %02ds' $((s / 60)) $((s % 60))
+  else
+    printf '%ds' "$s"
+  fi
+}
+
+MODE=on
+DURATION="" # seconds; empty means run until stopped
+while [[ $# -gt 0 ]]; do
+  case "$1" in
+    on) MODE=on ;;
+    status) MODE=status ;;
+    -t)
+      [[ $# -ge 2 && "$2" =~ ^[1-9][0-9]*$ ]] || usage
+      DURATION="$2"
+      shift
+      ;;
+    *) usage ;;
+  esac
+  shift
+done
+
+if [[ "$MODE" == status ]]; then
+  pid=$(cat "$AWAY_FLAG" 2>/dev/null || true)
+  if is_away_process "$pid"; then echo "Away mode ON (pid $pid)"; else echo "Away mode OFF"; fi
+  exit 0
+fi
 
 running=$(cat "$AWAY_FLAG" 2>/dev/null || true)
 if is_away_process "$running"; then
@@ -180,12 +206,20 @@ trap 'exit 143' TERM
 mkdir -p "$(dirname "$AWAY_FLAG")"
 echo "$$" >"$AWAY_FLAG"
 # -w ties caffeinate to this process, so it also ends if this script is killed outright.
-caffeinate {{CAFFEINATE_FLAGS}} -w "$$" &
+# With -t, caffeinate exits after DURATION seconds; the wait below then returns and
+# the EXIT trap turns away mode off completely.
+CAFFEINATE_ARGS=({{CAFFEINATE_FLAGS}} -w "$$")
+[[ -n "$DURATION" ]] && CAFFEINATE_ARGS+=(-t "$DURATION")
+caffeinate "${CAFFEINATE_ARGS[@]}" &
 CAFFEINATE_PID=$!
 
 echo "Away mode ON: questions go to Slack; the Mac stays awake."
+if [[ -n "$DURATION" ]]; then
+  echo "It turns off by itself in $(human_duration "$DURATION") (until $(date -v+"$DURATION"S +%H:%M))."
+fi
 echo "Keep the lid open. Close this window (or press Ctrl+C) to turn it off."
 wait "$CAFFEINATE_PID"
+if [[ -n "$DURATION" ]]; then echo "Time's up after $(human_duration "$DURATION")."; fi
 ```
 
 ### 2. Desktop shortcut (if chosen): `~/Desktop/Claude Away.command`
@@ -341,19 +375,24 @@ Tell me the result of each test in plain words.
    - the away flag is gone (after SIGKILL, the question-card hook should remove it)
    - `caffeinate` has stopped
    - the hook lets questions through again
-3. **Live test with me.** Ask me to double-click the Desktop shortcut, or run `{{COMMAND_NAME}}` in Terminal, to turn away mode on. Then:
+3. **Timer.** Start the command with `-t 4` in the background.
+   - While it runs, `caffeinate` should show `-t 4` among its arguments and `status` should say ON.
+   - About 5 seconds later, check that it exited by itself, printed "Time's up", removed the away flag and stopped `caffeinate`.
+   - Check that bad values (`-t`, `-t 0`, `-t abc`) are rejected with the usage message and exit code 2.
+   - Check that without `-t`, `caffeinate` has no `-t` and keeps running until stopped.
+4. **Live test with me.** Ask me to double-click the Desktop shortcut, or run `{{COMMAND_NAME}}` in Terminal, to turn away mode on. Then:
    1. Ask one decision and one action approval in a single question card, and confirm the hook blocks it.
    2. Post both to Slack. I tell you whether my phone buzzed and answer both. Check that you read my replies within about 10–15 seconds, and that you do only the approved action. Use a harmless one, such as creating an empty file in a temporary folder.
    3. After you acknowledge the decision, I post a correction in its thread during the follow-up window. Check that you post an updated reply and act only on the corrected choice. Use a 1-minute window for this test.
    4. Post one more decision and one more approval, and let both time out. Use 2 minutes for the test and say so in the messages. Check that the decision posts "Continuing with option N…" with a summary, and that the approval posts "Paused…" and does nothing.
    5. End your turn while away mode is on, and check that the end-of-turn hook stops you once.
    6. Ask me to close the Terminal window (or press Ctrl+C), then check that away mode is off.
-4. Delete any test files you created, after asking me.
+5. Delete any test files you created, after asking me.
 
 ## Phase 6: Hand-off
 
 Finish with a short, friendly summary in plain words:
-- **Daily use:** before leaving, double-click **Claude Away** on the Desktop (or run `{{COMMAND_NAME}}`). Keep the Mac plugged in with the lid open. To stop, close that window. Only sessions started after setup use away mode.
+- **Daily use:** before leaving, double-click **Claude Away** on the Desktop (or run `{{COMMAND_NAME}}`). Keep the Mac plugged in with the lid open. To stop, close that window. For a fixed time, run `{{COMMAND_NAME}} -t SECONDS` (for example `{{COMMAND_NAME}} -t 3600` for one hour); it turns everything off by itself when the time is up. Only sessions started after setup use away mode.
 - **Answering:** reply in the question's Slack thread. Use `approve` or `no` for approvals, or the option number or a few words for decisions.
 - **Troubleshooting:**
   - No phone alert: check Slack notifications are on, and that the workflow is published.

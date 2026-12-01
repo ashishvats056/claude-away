@@ -3,28 +3,54 @@
 # questions go straight to Slack (see ~/.claude/hooks/away-question.sh)
 # and the Mac and its display are kept awake. Ctrl+C or closing the terminal tab
 # turns it off.
-#   claude-away [on]    start (stays in the foreground)
+#   claude-away [on] [-t SECONDS]   start (stays in the foreground); with -t,
+#                                   turn off by itself after SECONDS
 #   claude-away status
 set -euo pipefail
 
 AWAY_FLAG="$HOME/.claude/away" # holds the PID of the running claude-away
 
+usage() {
+  echo "usage: claude-away [on] [-t SECONDS] | claude-away status" >&2
+  exit 2
+}
+
 is_away_process() { # pid
   [[ -n "${1:-}" ]] && ps -p "$1" -o command= 2>/dev/null | grep -q "claude-away"
 }
 
-case "${1:-on}" in
-  on) ;;
-  status)
-    pid=$(cat "$AWAY_FLAG" 2>/dev/null || true)
-    if is_away_process "$pid"; then echo "Away mode ON (pid $pid)"; else echo "Away mode OFF"; fi
-    exit 0
-    ;;
-  *)
-    echo "usage: claude-away [on|status]" >&2
-    exit 2
-    ;;
-esac
+human_duration() { # seconds -> e.g. 1h 05m
+  local s=$1
+  if ((s >= 3600)); then
+    printf '%dh %02dm' $((s / 3600)) $((s % 3600 / 60))
+  elif ((s >= 60)); then
+    printf '%dm %02ds' $((s / 60)) $((s % 60))
+  else
+    printf '%ds' "$s"
+  fi
+}
+
+MODE=on
+DURATION="" # seconds; empty means run until stopped
+while [[ $# -gt 0 ]]; do
+  case "$1" in
+    on) MODE=on ;;
+    status) MODE=status ;;
+    -t)
+      [[ $# -ge 2 && "$2" =~ ^[1-9][0-9]*$ ]] || usage
+      DURATION="$2"
+      shift
+      ;;
+    *) usage ;;
+  esac
+  shift
+done
+
+if [[ "$MODE" == status ]]; then
+  pid=$(cat "$AWAY_FLAG" 2>/dev/null || true)
+  if is_away_process "$pid"; then echo "Away mode ON (pid $pid)"; else echo "Away mode OFF"; fi
+  exit 0
+fi
 
 running=$(cat "$AWAY_FLAG" 2>/dev/null || true)
 if is_away_process "$running"; then
@@ -50,9 +76,17 @@ trap 'exit 143' TERM
 
 echo "$$" >"$AWAY_FLAG"
 # -w ties caffeinate to this process, so it also ends if this script is killed outright.
-caffeinate -dis -w "$$" &
+# With -t, caffeinate exits after DURATION seconds; the wait below then returns and
+# the EXIT trap turns away mode off completely.
+CAFFEINATE_ARGS=(-dis -w "$$")
+[[ -n "$DURATION" ]] && CAFFEINATE_ARGS+=(-t "$DURATION")
+caffeinate "${CAFFEINATE_ARGS[@]}" &
 CAFFEINATE_PID=$!
 
 echo "Away mode ON: questions go straight to Slack; the Mac and display stay awake."
+if [[ -n "$DURATION" ]]; then
+  echo "It turns off by itself in $(human_duration "$DURATION") (until $(date -v+"$DURATION"S +%H:%M))."
+fi
 echo "Keep the lid open. Press Ctrl+C or close this tab to turn it off."
 wait "$CAFFEINATE_PID"
+if [[ -n "$DURATION" ]]; then echo "Time's up after $(human_duration "$DURATION")."; fi
