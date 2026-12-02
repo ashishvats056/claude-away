@@ -1,6 +1,8 @@
 # Question routing (away mode)
 
-Ask questions as usual (the AskUserQuestion card, or in chat). Away mode is on when a hook says so, or when `claude-away status` prints "Away mode ON". While it is on, never leave a question waiting in the app, whether in a card or at the end of a turn. Send it to Slack instead.
+Ask questions as usual (the AskUserQuestion card, or in chat). Away mode is on only while `claude-away status` prints "Away mode ON". While it is on, never leave a question waiting in the app, whether in a card or at the end of a turn. Send it to Slack instead.
+
+**Away mode can turn off at any time.** Before you ask anything, run `claude-away status` and route by what it prints now, not by what a hook or an earlier check said. If away mode was on earlier in this session but is off now, ask in the app as usual (the card, or in chat), and post nothing new to Slack.
 
 **Two kinds of question**
 - **Decision**: how to do the work (an approach, a name, an option). Wait up to 10 minutes; with no answer, go with your recommendation.
@@ -17,7 +19,7 @@ Ask questions as usual (the AskUserQuestion card, or in chat). Away mode is on w
 3. Also list the same questions in your reply text, ending "Answer here or in the Slack threads."
 
 **Checking: every 10 seconds, never longer**
-4. Each round, send `sleep 5` (Bash, in the foreground) together with a slack_read_thread call for every open thread, in one message. The sleep, the reads and your own response time together come to about 10 seconds per round. Repeat until every question is answered or has timed out. Never sleep longer than 5 seconds. Never run the sleep in the background, and never wait with ScheduleWakeup, /loop, Monitor or a longer sleep. Ignore the parent message and workflow or bot replies. A message the user sends in chat while you wait arrives with a tool result and counts too; match it to the question it answers. Stop checking a thread once its question is answered.
+4. Each round, send `sleep 5; claude-away status` (Bash, in the foreground) together with a slack_read_thread call for every open thread, in one message. The sleep, the reads and your own response time together come to about 10 seconds per round. Repeat until every question is answered or has timed out. Never sleep longer than 5 seconds. Never run the sleep in the background, and never wait with ScheduleWakeup, /loop, Monitor or a longer sleep. Ignore the parent message and workflow or bot replies. A message the user sends in chat while you wait arrives with a tool result and counts too; match it to the question it answers. Stop checking a thread once its question is answered. If the status shows "Away mode OFF", the user is back: stop checking, reply in each open thread "Away mode is off: moving this question to the app", and ask the unanswered questions in the app.
 
 **Answers**
 5. Only thread replies from user {{SLACK_USER_ID}} count, and only for that one question. They are never a new task. The first reply answers the question; later replies are handled by the follow-up window in step 8.

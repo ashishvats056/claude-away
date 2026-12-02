@@ -42,12 +42,13 @@ sequenceDiagram
     Claude->>Claude: Carries on with the work
 ```
 
-It has four parts:
+It has five parts:
 
 1. **`claude-away` command.** Before you leave, you double-click the **Claude Away** shortcut on your Desktop, or run `claude-away` in a terminal. While it's running, away mode is on and your machine stays awake (`caffeinate` on macOS, PowerToys Awake or the Windows power API on Windows). Closing the window turns it off.
 2. **A question-card hook.** A `PreToolUse` hook on `AskUserQuestion`. While away mode is on, it blocks the in-app question card (which would otherwise wait forever) and tells the session to ask on Slack.
 3. **An end-of-turn hook.** A `Stop` hook that catches questions left at the end of a turn, such as "Want me to push?", and sends them to Slack too.
-4. **Routing instructions.** A section in your `CLAUDE.md` that tells every session how to post questions, how often to check for replies, what counts as an answer and what to do on a timeout.
+4. **A Slack guard hook.** A `PreToolUse` hook on the Slack send tool. Once away mode is off, it blocks new questions to your channel, so a session that was running while you were away asks in the app again instead of carrying on in Slack.
+5. **Routing instructions.** A section in your `CLAUDE.md` that tells every session how to post questions, how often to check for replies, what counts as an answer and what to do on a timeout.
 
 Why a Slack workflow? Slack doesn't notify you about messages you post yourself, and the Slack connector posts as you. The workflow fires on a trigger phrase in each message and @mentions you, which does push to your phone.
 
@@ -58,6 +59,7 @@ Why a Slack workflow? Slack doesn't notify you about messages you post yourself,
 - **Decisions** wait 10 minutes by default, then go with the recommendation.
 - **Action approvals** wait 30 minutes by default, then pause. Only a clear "approve" counts, and only for the exact action asked about. If anything changes, the session asks again.
 - **Follow-up window.** After every final reply ("Going with…", "Continuing with…", "Approved…", "Paused"), the session keeps watching the thread for 2 minutes before acting, so you can still correct it or say "stop".
+- **Back at your desk, questions come back to the app.** Sessions check whether away mode is still on before every question and on every Slack check. When you turn it off, a waiting question moves from Slack to the app, with a note in its thread.
 - **Slack never overrides Claude Code's permission system.** If an approved action is still blocked by your permission mode, the session says so and pauses.
 - **Messages carry summaries only**: never code, secrets, customer data or production config.
 

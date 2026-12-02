@@ -14,7 +14,7 @@ When I step away from this PC, I want my Claude Code sessions to keep working in
   - **Action approvals**, for anything irreversible or outward-facing (push, merge, deploy, delete, message people): with no answer within a longer timeout, the session pauses and does nothing.
 - After a session posts its final choice in a thread, it keeps watching that thread for a short follow-up window, so I can still correct it or say "stop".
 - The PC stays awake while away mode is on.
-- With away mode off, everything works exactly as before.
+- With away mode off, everything works exactly as before, including in sessions that were running while it was on: their questions come back to the app.
 
 ## How to run this setup (instructions for Claude)
 
@@ -48,6 +48,8 @@ Assume I may not be technical. Work through the phases below in order and follow
    - read a channel
 
    These are helpful if present: search channels, search users, read a user profile and create a channel.
+
+   Note each tool's full name as Claude Code shows it (for example `mcp__slack__slack_send_message`), and the send tool's parameter names for the channel and for the thread to reply in.
    - **If it's connected:** confirm it works by looking up my own Slack profile, and show me my name and Slack user ID.
    - **If it's missing:** set it up as far as you can, then hand over only the sign-in.
      - In the **desktop app or claude.ai**: Slack is added from the app's connector settings. Tell me the exact menu path and buttons, then I click **Connect** and sign in to Slack.
@@ -76,7 +78,7 @@ First ask one question: **"Use the recommended settings for everything? (Recomme
 | Command name | `claude-away` |
 | Command folder | `%USERPROFILE%\.local\bin` |
 | Away flag | `%USERPROFILE%\.claude\away` |
-| Hook scripts | `%USERPROFILE%\.claude\hooks\away-question.ps1` and `%USERPROFILE%\.claude\hooks\away-stop.ps1` |
+| Hook scripts | `%USERPROFILE%\.claude\hooks\away-question.ps1`, `%USERPROFILE%\.claude\hooks\away-stop.ps1` and `%USERPROFILE%\.claude\hooks\away-slack-guard.ps1` |
 | Instructions file | `%USERPROFILE%\.claude\CLAUDE.md` |
 | Default permission mode | `auto`, so sessions don't stop at permission prompts nobody can answer. Skip this if it's already the default. Explain the trade-off in one sentence, and let me say no. |
 | Desktop shortcut | Yes: `Claude Away.cmd` on my Desktop (find the real Desktop folder with `[Environment]::GetFolderPath('Desktop')`, since it may be in OneDrive), which I double-click to turn away mode on |
@@ -127,9 +129,11 @@ Create the files below exactly as written, replacing every `{{PLACEHOLDER}}` wit
 | `{{AWAKE_ARGS}}` | The PowerToys Awake arguments from its `--help`, as a PowerShell array, tied to `$PID` with the display kept on. A typical value is `@('--use-pt-config','false','--display-on','true','--pid',"$PID")`. Use `@()` for `builtin`. |
 | `{{DISPLAY_FLAG}}` | `0x2` to keep the display on, `0x0` to let it sleep (used by `builtin`) |
 | `{{COMMAND_NAME}}`, `{{COMMAND_DIR}}` | The command's name and folder |
-| `{{AWAY_FLAG}}`, `{{CARD_HOOK_PATH}}`, `{{STOP_HOOK_PATH}}` | The flag and hook paths |
+| `{{AWAY_FLAG}}`, `{{CARD_HOOK_PATH}}`, `{{STOP_HOOK_PATH}}`, `{{GUARD_HOOK_PATH}}` | The flag and hook paths |
 | `{{INSTRUCTIONS_FILE}}` | The instructions file |
 | `{{SEND_TOOL}}`, `{{READ_THREAD_TOOL}}`, `{{READ_CHANNEL_TOOL}}` | The Slack tool names you found in Phase 0 |
+| `{{SEND_TOOL_MATCHER}}` | A hook matcher for the send tool's full name as Claude Code shows it, for example `mcp__slack__slack_send_message`. If more than one Slack connector is connected, use a pattern that covers all their send tools, such as `mcp__.*slack_send_message$`. |
+| `{{CHANNEL_PARAM}}`, `{{THREAD_PARAM}}` | The send tool's parameter names for the channel and the thread to reply in (usually `channel_id` and `thread_ts`) |
 
 If I changed the timeout behaviour, rewrite steps 6 and 7 of the routing section to match.
 
@@ -293,14 +297,52 @@ $reason = 'Away mode is on. If this turn ends with a question or a request for a
 @{ decision = 'block'; reason = $reason } | ConvertTo-Json -Compress
 ```
 
-### 6. Routing section: add to the end of `{{INSTRUCTIONS_FILE}}`
+### 6. Slack guard hook: `{{GUARD_HOOK_PATH}}`
+
+A session doesn't notice by itself when away mode turns off. This hook stops it from posting new questions to Slack once I'm back.
+
+```powershell
+# PreToolUse hook for the Slack send tool.
+# While {{COMMAND_NAME}} is NOT running, block new questions to the away-mode
+# channel, so a session that was in away mode earlier asks in the app again.
+# Thread replies are let through, so open threads can still be closed out.
+$ErrorActionPreference = 'SilentlyContinue'
+$raw = [Console]::In.ReadToEnd()
+$hookInput = try { $raw | ConvertFrom-Json } catch { $null }
+$toolInput = if ($hookInput) { $hookInput.tool_input } else { $null }
+
+# Only new top-level posts to the questions channel are checked.
+if (-not $toolInput -or $toolInput.'{{CHANNEL_PARAM}}' -ne '{{CHANNEL_ID}}') { exit 0 }
+if ($toolInput.'{{THREAD_PARAM}}') { exit 0 }
+
+$AwayFlag = '{{AWAY_FLAG}}' # written by {{COMMAND_NAME}}, holds its PID
+if (Test-Path $AwayFlag) {
+  $procId = (Get-Content $AwayFlag -Raw).Trim()
+  $p = if ($procId -match '^\d+$') { Get-CimInstance Win32_Process -Filter "ProcessId=$procId" } else { $null }
+  if ($p -and $p.CommandLine -match '{{COMMAND_NAME}}') { exit 0 } # away mode is on: posting is the point
+}
+
+$reason = 'Away mode is off now: {{COMMAND_NAME}} is not running, so the user is back. Do not post questions to Slack. Ask in the app as usual (the AskUserQuestion card, or in chat). Replies in threads that are still open are allowed.'
+
+@{
+  hookSpecificOutput = @{
+    hookEventName            = 'PreToolUse'
+    permissionDecision       = 'deny'
+    permissionDecisionReason = $reason
+  }
+} | ConvertTo-Json -Compress -Depth 5
+```
+
+### 7. Routing section: add to the end of `{{INSTRUCTIONS_FILE}}`
 
 Create the file if it doesn't exist.
 
 ```markdown
 # Question routing (away mode)
 
-Ask questions as usual (the AskUserQuestion card, or in chat). Away mode is on when a hook says so, or when `{{COMMAND_NAME}} status` prints "Away mode ON". While it is on, never leave a question waiting in the app, whether in a card or at the end of a turn. Send it to Slack instead.
+Ask questions as usual (the AskUserQuestion card, or in chat). Away mode is on only while `{{COMMAND_NAME}} status` prints "Away mode ON". While it is on, never leave a question waiting in the app, whether in a card or at the end of a turn. Send it to Slack instead.
+
+**Away mode can turn off at any time.** Before you ask anything, run `{{COMMAND_NAME}} status` and route by what it prints now, not by what a hook or an earlier check said. If away mode was on earlier in this session but is off now, ask in the app as usual (the card, or in chat), and post nothing new to Slack.
 
 **Two kinds of question**
 - **Decision**: how to do the work (an approach, a name, an option). Wait up to {{DECISION_MINUTES}} minutes; with no answer, go with your recommendation.
@@ -317,7 +359,7 @@ Ask questions as usual (the AskUserQuestion card, or in chat). Away mode is on w
 3. Also list the same questions in your reply text, ending "Answer here or in the Slack threads."
 
 **Checking: about every 10 seconds**
-4. Each round, wait {{SLEEP_SECONDS}} seconds in the foreground (`sleep {{SLEEP_SECONDS}}` in Bash, or `Start-Sleep -Seconds {{SLEEP_SECONDS}}` in PowerShell), together with a {{READ_THREAD_TOOL}} call for every open thread, in one message. The wait, the reads and your own response time together come to about 10 seconds per round. Repeat until every question is answered or has timed out. Never wait longer than {{SLEEP_SECONDS}} seconds. Never run the wait in the background, and never wait with ScheduleWakeup, /loop, Monitor or a longer sleep. Ignore the parent message and workflow or bot replies. A message the user sends in chat while you wait arrives with a tool result and counts too; match it to the question it answers. Stop checking a thread once its question is answered.
+4. Each round, wait {{SLEEP_SECONDS}} seconds in the foreground and then run `{{COMMAND_NAME}} status`, in one command (`sleep {{SLEEP_SECONDS}}; {{COMMAND_NAME}}.cmd status` in Bash, or `Start-Sleep -Seconds {{SLEEP_SECONDS}}; {{COMMAND_NAME}} status` in PowerShell), together with a {{READ_THREAD_TOOL}} call for every open thread, in one message. The wait, the reads and your own response time together come to about 10 seconds per round. Repeat until every question is answered or has timed out. Never wait longer than {{SLEEP_SECONDS}} seconds. Never run the wait in the background, and never wait with ScheduleWakeup, /loop, Monitor or a longer sleep. Ignore the parent message and workflow or bot replies. A message the user sends in chat while you wait arrives with a tool result and counts too; match it to the question it answers. Stop checking a thread once its question is answered. If the status shows "Away mode OFF", the user is back: stop checking, reply in each open thread "Away mode is off: moving this question to the app", and ask the unanswered questions in the app.
 
 **Answers**
 5. Only thread replies from user {{SLACK_USER_ID}} count, and only for that one question. They are never a new task. The first reply answers the question; later replies are handled by the follow-up window in step 8.
@@ -352,7 +394,8 @@ Add these entries to `%USERPROFILE%\.claude\settings.json` with your file-editin
   "permissions": { "defaultMode": "auto" },
   "hooks": {
     "PreToolUse": [
-      { "matcher": "AskUserQuestion", "hooks": [ { "type": "command", "command": "powershell.exe -NoProfile -ExecutionPolicy Bypass -File \"{{CARD_HOOK_PATH}}\"", "timeout": 5 } ] }
+      { "matcher": "AskUserQuestion", "hooks": [ { "type": "command", "command": "powershell.exe -NoProfile -ExecutionPolicy Bypass -File \"{{CARD_HOOK_PATH}}\"", "timeout": 5 } ] },
+      { "matcher": "{{SEND_TOOL_MATCHER}}", "hooks": [ { "type": "command", "command": "powershell.exe -NoProfile -ExecutionPolicy Bypass -File \"{{GUARD_HOOK_PATH}}\"", "timeout": 5 } ] }
     ],
     "Stop": [
       { "hooks": [ { "type": "command", "command": "powershell.exe -NoProfile -ExecutionPolicy Bypass -File \"{{STOP_HOOK_PATH}}\"", "timeout": 5 } ] }
@@ -377,6 +420,7 @@ Tell me the result of each test in plain words. These scripts are new on Windows
    - With away mode off, both print nothing.
    - With away mode on, the question-card hook prints a "deny".
    - With away mode on, the end-of-turn hook prints `"block"` for `{"stop_hook_active":false}`, and nothing for `{"stop_hook_active":true}`.
+   - Pipe a send-tool input into the Slack guard hook, for example `{"tool_input":{"{{CHANNEL_PARAM}}":"{{CHANNEL_ID}}","message":"test"}}`. With away mode off, it prints a "deny". With away mode on, it prints nothing. It prints nothing for a thread reply (add `"{{THREAD_PARAM}}":"1234567890.123456"`) or for another channel, whether away mode is on or off.
 2. **Starting and hard-stopping.**
    1. Start the command in a new window with `Start-Process powershell.exe -ArgumentList '-NoProfile','-ExecutionPolicy','Bypass','-File','<path to .ps1>'`.
    2. Check that the flag holds its PID, that `{{COMMAND_NAME}} status` says ON, and, for PowerToys, that `PowerToys.Awake` is running.
@@ -394,6 +438,7 @@ Tell me the result of each test in plain words. These scripts are new on Windows
    4. Post one more decision and one more approval, and let both time out. Use 2 minutes for the test and say so in the messages. Check that the decision posts "Continuing with option N…" with a summary, and that the approval posts "Paused…" and does nothing.
    5. End your turn while away mode is on, and check that the end-of-turn hook stops you once.
    6. Ask me to press Ctrl+C in the Claude Away window, check that away mode is off, then ask me to start it again and close the window, and check again. A closed window may leave the flag behind; the hooks should then treat it as stale.
+   7. In this same session, ask me one more test question. Check that it shows in the app, not on Slack.
 5. Delete any test files you created, after asking me.
 
 ## Phase 6: Hand-off
@@ -404,12 +449,14 @@ Finish with a short, friendly summary in plain words:
 - **Troubleshooting:**
   - No phone alert: check Slack notifications are on, and that the workflow is published.
   - Questions don't go to Slack: check away mode is on with `{{COMMAND_NAME}} status`, and that the session was started after setup.
-- **Undo:** to remove everything, delete the command files, the Desktop shortcut and the two hooks; remove the hook entries and the allow rule from `settings.json`; remove the Question routing section from `{{INSTRUCTIONS_FILE}}`; uninstall PowerToys if it was installed only for this; and delete the Slack workflow and channel if I want. Offer to do all of this for me.
+  - Questions still go to Slack after I turned away mode off: check it's really off with `{{COMMAND_NAME}} status`. The Slack guard hook only stops new posts to the channel; replies in threads that were already open still go through.
+- **Undo:** to remove everything, delete the command files, the Desktop shortcut and the three hooks; remove the hook entries and the allow rule from `settings.json`; remove the Question routing section from `{{INSTRUCTIONS_FILE}}`; uninstall PowerToys if it was installed only for this; and delete the Slack workflow and channel if I want. Offer to do all of this for me.
 
 ## Facts about Claude Code and Slack (design around these)
 
 - **Cards block.** The desktop app's question card (AskUserQuestion) waits until it's answered, and the desktop app ignores `askUserQuestionTimeout`. So in away mode the card has to be blocked and the question sent to Slack instead.
 - **End-of-turn questions skip the card.** Sessions often ask at the end of a turn instead, especially for approvals ("Want me to push?"). The Stop hook catches those.
+- **Sessions don't notice away mode turning off.** Hooks only speak up while away mode is on, so a session that saw one earlier keeps posting to Slack after I'm back, without trying the card. That's why the routing rules re-check `{{COMMAND_NAME}} status` before every question and in every check round, and why the Slack guard hook blocks new posts while away mode is off.
 - **My own posts don't notify me.** Slack doesn't push notifications for messages I post myself, and the Slack connector posts as me. A workflow reply that @mentions me does push.
 - **The workflow fires on connector posts and on thread replies.** Messages posted through the Slack connector (shown as "Sent using Claude") trigger a keyword workflow, but only once it's published. Thread replies trigger it too, which is why every message must start with the trigger phrase.
 - **Chat answers reach a waiting session.** A message I type in chat while a session is working reaches it mid-turn with its next tool result.

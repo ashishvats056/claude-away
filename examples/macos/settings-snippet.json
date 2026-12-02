@@ -9,6 +9,12 @@
         "hooks": [
           { "type": "command", "command": "~/.claude/hooks/away-question.sh", "timeout": 5 }
         ]
+      },
+      {
+        "matcher": "mcp__.*slack_send_message$",
+        "hooks": [
+          { "type": "command", "command": "~/.claude/hooks/away-slack-guard.sh", "timeout": 5 }
+        ]
       }
     ],
     "Stop": [
